@@ -39,6 +39,13 @@ interface ContextoApp {
 
 const Contexto = createContext<ContextoApp | null>(null)
 
+// The server action accepts at most 50 movements per call, so bulk loads are sent in sequential batches.
+const LOTE_STELLAR = 50
+// Movements currently being sent from this tab. A "pendiente" movement outside this set was interrupted
+// (closed tab, timeout) and must offer a retry instead of spinning forever.
+const registrosEnCurso = new Set<string>()
+export const estaRegistrandoEnStellar = (id: string) => registrosEnCurso.has(id)
+
 function ahora() {
   const d = new Date()
   return `${hoyISO()}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`
@@ -62,29 +69,39 @@ function useAcciones(
     const nombreEmb = (e: EstadoApp, id: string) => e.embajadores.find((x) => x.id === id)?.nombre ?? id
 
     const registrarEnStellar = async (ids: string[]) => {
-      const movs = (estadoRef.current?.movimientos ?? []).filter((m) => ids.includes(m.id))
+      const pedidos = new Set(ids.filter((id) => !registrosEnCurso.has(id)))
+      const movs = (estadoRef.current?.movimientos ?? []).filter((m) => pedidos.has(m.id))
+      movs.forEach((m) => registrosEnCurso.add(m.id))
       actualizar((e) => ({
         ...e,
-        movimientos: e.movimientos.map((m) => (ids.includes(m.id) ? { ...m, estadoBlockchain: "pendiente" } : m)),
+        movimientos: e.movimientos.map((m) => (pedidos.has(m.id) ? { ...m, estadoBlockchain: "pendiente" } : m)),
       }))
-      let resultados: { id: string; r: ResultadoStellar }[]
-      try {
-        const res = await registrarMovimientosStellar(movs.map(({ id, embajadorId, puntos }) => ({ id, embajadorId, puntos })))
-        resultados = res.map((x) => ({ id: x.id, r: x.resultado }))
-      } catch {
-        resultados = movs.map((m) => ({ id: m.id, r: { ok: false, error: "No se pudo contactar a Stellar" } }))
+      let fallidos = 0
+      for (let i = 0; i < movs.length; i += LOTE_STELLAR) {
+        const lote = movs.slice(i, i + LOTE_STELLAR)
+        let resultados: { id: string; r: ResultadoStellar }[]
+        try {
+          const res = await registrarMovimientosStellar(lote.map(({ id, embajadorId, puntos }) => ({ id, embajadorId, puntos })))
+          resultados = lote.map((m) => ({
+            id: m.id,
+            r: res.find((x) => x.id === m.id)?.resultado ?? { ok: false, error: "Stellar no devolvió resultado" },
+          }))
+        } catch {
+          resultados = lote.map((m) => ({ id: m.id, r: { ok: false, error: "No se pudo contactar a Stellar" } }))
+        }
+        fallidos += resultados.filter((x) => !x.r.ok).length
+        const porId = new Map(resultados.map((x) => [x.id, x.r]))
+        lote.forEach((m) => registrosEnCurso.delete(m.id))
+        actualizar((e) => ({
+          ...e,
+          movimientos: e.movimientos.map((m) => {
+            const r = porId.get(m.id)
+            if (!r) return m
+            return r.ok ? { ...m, estadoBlockchain: "confirmado", txHash: r.txHash } : { ...m, estadoBlockchain: "error", txHash: null }
+          }),
+        }))
       }
-      actualizar((e) => ({
-        ...e,
-        movimientos: e.movimientos.map((m) => {
-          const res = resultados.find((x) => x.id === m.id)
-          if (!res) return m
-          return res.r.ok
-            ? { ...m, estadoBlockchain: "confirmado", txHash: res.r.txHash }
-            : { ...m, estadoBlockchain: "error", txHash: null }
-        }),
-      }))
-      return { fallidos: resultados.filter((x) => !x.r.ok).length, total: resultados.length }
+      return { fallidos, total: movs.length }
     }
 
     return {

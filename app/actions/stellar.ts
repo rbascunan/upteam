@@ -104,13 +104,11 @@ export async function registrarMovimientosStellar(
   const neto = validos.reduce((s, m) => s + m.puntos, 0)
   const memo = validos.length === 1 ? `${conSigno(neto)} StellarPoints` : `${validos.length} mov ${conSigno(neto)} SP`
   const resultado = await registrarEvento(memo, "StellarPoints", validos.map((m) => `${m.id}|${m.embajadorId}|${conSigno(m.puntos)}`))
-  if (resultado.ok) {
-    await db
-      .update(t.movimientos)
-      .set({ txHash: resultado.txHash, estadoBlockchain: "confirmado" })
-      .where(inArray(t.movimientos.id, validos.map((m) => m.id)))
-      .catch((e) => console.error("No se pudo marcar los movimientos como confirmados", e))
-  }
+  await db
+    .update(t.movimientos)
+    .set(resultado.ok ? { txHash: resultado.txHash, estadoBlockchain: "confirmado" } : { txHash: null, estadoBlockchain: "error" })
+    .where(inArray(t.movimientos.id, validos.map((m) => m.id)))
+    .catch((e) => console.error("No se pudo actualizar el estado Stellar de los movimientos", e))
   await actualizarBalance()
   return validos.map((m) => ({ id: m.id, resultado }))
 }

@@ -4,7 +4,7 @@ import { ArrowUpRight, Loader2, RotateCw } from "lucide-react"
 import { toast } from "sonner"
 import type { EstadoBlockchain } from "@/lib/types"
 import { abreviarHash, urlTransaccion } from "@/lib/stellar"
-import { useApp } from "@/lib/store"
+import { estaRegistrandoEnStellar, useApp } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
 interface Props {
@@ -26,7 +26,9 @@ export function StellarChip({ txHash, estado, movimientoId, onReintentar, classN
     )
   }
 
-  if (estado === "pendiente") {
+  const interrumpido = estado === "pendiente" && !!movimientoId && !estaRegistrandoEnStellar(movimientoId)
+
+  if (estado === "pendiente" && !interrumpido) {
     return (
       <span className={cn("inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground", className)}>
         <Loader2 className="size-3.5 animate-spin" aria-hidden />
