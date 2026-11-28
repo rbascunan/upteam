@@ -18,6 +18,7 @@ import { abreviarHash, urlTransaccion } from "@/lib/stellar"
 import type { EstadoPremio, MonedaPremio, Premio, TipoPremio } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { Textarea } from "@/components/ui/textarea"
+import { PremioMensualPanel } from "@/components/premios/premio-mensual-panel"
 
 const TONO: Record<EstadoPremio, "orange" | "primary" | "success"> = { pendiente: "orange", aprobado: "primary", pagado: "success" }
 
@@ -72,6 +73,8 @@ export function PremiosView() {
           )
         }
       />
+
+      <PremioMensualPanel editable={editable} />
 
       <div className="mb-5 grid gap-4 sm:grid-cols-3">
         {(
