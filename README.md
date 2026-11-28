@@ -176,6 +176,93 @@ La base de datos es la fuente de verdad del saldo; Stellar es la prueba pública
 - `@stellar/stellar-sdk` v17 (Horizon, TransactionBuilder, Keypair)
 - Recharts para gráficos y SheetJS (xlsx) para importar y exportar Excel
 - Desplegado en Vercel
+  
+-----------------------------------------------
+
+  ## Contrato inteligente: Premio Mensual (Soroban)
+
+UpTeam incluye un contrato inteligente escrito en **Rust** y desplegado en **Stellar Testnet** que premia cada mes al integrante con más StellarPoints. El contrato guarda el ranking del mes, fija al ganador, exige la aprobación de la administradora y paga el premio en XLM. Así el premio no depende de una planilla ni de una transferencia manual: las reglas están en el código y cualquiera puede revisarlas.
+
+- **Contrato en Testnet:** [`CAO4LET7YA3KH3HXEECREMR3QUPBYNMNGVVWLYJHWFK6UJE3IVTPAFSH`](https://stellar.expert/explorer/testnet/contract/CAO4LET7YA3KH3HXEECREMR3QUPBYNMNGVVWLYJHWFK6UJE3IVTPAFSH)
+- **Premio:** 10 XLM por mes
+- **Código:** [`contracts/premio-mensual/src/lib.rs`](contracts/premio-mensual/src/lib.rs)
+- **Pruebas:** [`contracts/premio-mensual/src/test.rs`](contracts/premio-mensual/src/test.rs)
+
+### Cómo funciona
+
+1. **Cargar el ranking.** Desde la sección **Premios**, la administradora presiona "Cargar ranking del mes". UpTeam suma los StellarPoints de cada integrante en ese mes y envía al contrato los puntos de cada wallet (`cargar_puntos`).
+2. **Elegir al ganador.** El contrato recuerda al integrante con más puntos. Si hay empate, gana el primero que alcanzó ese puntaje.
+3. **Aprobar.** La administradora aprueba el premio (`aprobar`). A partir de ese momento el mes queda cerrado y ya no se pueden cargar más puntos.
+4. **Pagar.** Desde el **día 10 del mes siguiente** se puede ejecutar `pagar`, y el contrato transfiere 10 XLM a la wallet del ganador. Cualquier persona puede ejecutar esta función, porque las condiciones las controla el contrato y no quien la ejecuta.
+5. **Verificar.** Cada paso emite un evento público en la blockchain que se puede revisar en Stellar Expert.
+
+### Funciones del contrato
+
+| Función | Quién la usa | Qué hace |
+|---|---|---|
+| `iniciar(admin, token, monto)` | Una sola vez al desplegar | Define la administradora, el token de pago (XLM) y el monto |
+| `cargar_puntos(periodo, embajador, puntos)` | Solo la administradora | Registra los puntos de una wallet en el mes (formato `AAAAMM`, ej. `202611`) |
+| `aprobar(periodo)` | Solo la administradora | Cierra el mes y confirma al ganador |
+| `pagar(periodo)` | Cualquier persona | Transfiere el premio al ganador si se cumplen todas las reglas |
+| `consultar(periodo)` | Cualquier persona | Devuelve el ganador, sus puntos, si está aprobado o pagado y desde cuándo se puede pagar |
+
+### Reglas que valida el contrato
+
+- El contrato se puede configurar una sola vez (`YaIniciado`).
+- Solo la administradora puede cargar puntos y aprobar, porque esas funciones exigen su firma (`require_auth`).
+- No se aceptan puntos en cero o negativos (`PuntosInvalidos`).
+- Cada wallet se carga una sola vez por mes (`EmbajadorYaCargado`).
+- Después de aprobar un mes, ya no se pueden cargar puntos en ese mes (`PeriodoYaAprobado`).
+- No se puede aprobar un mes que no tiene ganador (`SinGanador`).
+- No se puede pagar un mes sin aprobación (`NoAprobado`) ni antes del día 10 del mes siguiente (`AntesDelDia10`).
+- Cada mes se paga una sola vez (`YaPagado`).
+
+<img width="1100" height="560" alt="image" src="https://github.com/user-attachments/assets/7a37bfd5-844f-4859-8edc-963459b99b3b" />
+
+
+### Eventos en la blockchain
+
+| Evento | Cuándo se emite |
+|---|---|
+| `PuntosCargados` | Al registrar los puntos de un integrante |
+| `PremioAprobado` | Al aprobar al ganador del mes |
+| `PremioPagado` | Al transferir el premio al ganador |
+
+## Requisitos de la hackathon
+
+| Componente | Cómo lo usa UpTeam |
+|---|---|
+| **Rust** | El contrato `premio-mensual` está escrito en Rust con `soroban-sdk` e incluye pruebas unitarias (`cargo test`) |
+| **Node** | El frontend usa Next.js 16 y TypeScript y se conecta al contrato con `@stellar/stellar-sdk` mediante Soroban RPC |
+| **CLI** | Usamos `stellar-cli` para compilar (`stellar contract build`), desplegar e iniciar el contrato en Testnet |
+| **Testnet** | El contrato y todos los movimientos de StellarPoints están en Stellar Testnet |
+| **Docker** | No lo usamos, porque no partimos de Scaffold Stellar. Compilamos y desplegamos directamente con Rust y `stellar-cli` |
+
+### Enfoque de la hackathon
+
+1. **Un problema concreto:** las comunidades no tienen una forma clara ni justa de medir y premiar los aportes de sus integrantes.
+2. **Un componente existente:** usamos herramientas del ecosistema Stellar: Soroban, `soroban-sdk`, `stellar-cli`, `@stellar/stellar-sdk` y el contrato de token nativo de XLM.
+3. **Una demostración en Testnet:** la app está publicada en https://v0-upteams.vercel.app y el contrato funciona en Testnet.
+
+### Componentes de la dApp
+
+```
+UI (Next.js · sección Premios)
+        ↓
+Transacción (firmada en el servidor con @stellar/stellar-sdk)
+        ↓
+Contrato en Testnet (premio-mensual · Soroban)
+        ↓
+Eventos (PuntosCargados · PremioAprobado · PremioPagado)
+```
+
+### Compilar y probar el contrato
+
+```bash
+cd contracts
+cargo test
+stellar contract build
+```
 
 ## Estructura del proyecto
 
