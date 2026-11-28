@@ -118,6 +118,8 @@ Las operaciones masivas (incluida "seleccionar todos") se procesan en lotes de h
 
 <img width="1773" height="855" alt="image" src="https://github.com/user-attachments/assets/23c98420-9ae1-427b-b0df-5e840634ce09" />
 
+<img width="1738" height="652" alt="image" src="https://github.com/user-attachments/assets/b44180e0-ebf2-440f-9e27-cce7eba6d32b" />
+
 
 Cualquier persona puede auditar un movimiento sin iniciar sesión:
 
