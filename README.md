@@ -83,6 +83,9 @@ Los integrantes no necesitan cuenta ni billetera de Stellar. Se identifican dent
 
 ### Anatomía de una transacción
 
+<img width="1515" height="624" alt="image" src="https://github.com/user-attachments/assets/e44a3c96-f7eb-425a-8e8c-c9f835575f98" />
+
+
 | Campo | Valor | Ejemplo |
 |---|---|---|
 | Red | `Networks.TESTNET` | Test SDF Network ; September 2015 |
@@ -113,6 +116,9 @@ Las operaciones masivas (incluida "seleccionar todos") se procesan en lotes de h
 
 ### Cómo verificar un movimiento
 
+<img width="1773" height="855" alt="image" src="https://github.com/user-attachments/assets/23c98420-9ae1-427b-b0df-5e840634ce09" />
+
+
 Cualquier persona puede auditar un movimiento sin iniciar sesión:
 
 1. En Registro (o en el enlace público de la comunidad), haz clic en "Ver en Stellar".
@@ -129,6 +135,9 @@ Cualquier persona puede auditar un movimiento sin iniciar sesión:
 | Histórico | Movimientos importados antes de activar la integración; no tienen transacción en la blockchain. |
 
 La base de datos es la fuente de verdad del saldo; Stellar es la prueba pública de cada movimiento.
+
+<img width="1780" height="850" alt="image" src="https://github.com/user-attachments/assets/84aa39e8-00e1-4e30-810a-145899cdb6a9" />
+
 
 ## Costos
 
