@@ -1,3 +1,360 @@
+<p align="center"><a href="#english">English</a> · <a href="#español">Español</a></p>
+
+<a id="english"></a>
+
+# UpTeam · Measure and reward your community with StellarPoints
+
+UpTeam organizes the members of any community (tech, Web3, educational or social): it records their contributions, adds up StellarPoints, assigns levels and hands out rewards. Every points movement is recorded publicly and verifiably on the Stellar blockchain (Testnet).
+
+StellarPoints are not transferred as tokens to members' wallets. The blockchain is used as an immutable ledger: every movement leaves a public trace that anyone can audit on Stellar Explorer.
+
+**Demo:** https://v0-upteams.vercel.app
+
+## Table of contents
+
+- [The problem we solve](#the-problem-we-solve)
+- [Features](#features)
+- [Public community link](#public-community-link)
+- [How it works on Stellar](#how-it-works-on-stellar)
+- [Statuses in the app](#statuses-in-the-app)
+- [Costs](#costs)
+- [Security](#security)
+- [Testnet limitations](#testnet-limitations)
+- [Moving to Mainnet](#moving-to-mainnet)
+- [Tech stack](#tech-stack)
+- [Smart contract: Monthly Prize (Soroban)](#smart-contract-monthly-prize-soroban)
+- [Hackathon requirements](#hackathon-requirements)
+- [Project structure](#project-structure)
+- [Local setup](#local-setup)
+- [Environment variables](#environment-variables)
+- [Changelog](#changelog)
+- [Roadmap](#roadmap)
+
+## The problem we solve
+
+Communities grow thanks to the effort of their members, but that effort is almost never measured:
+
+| Before | With UpTeam |
+|---|---|
+| Contributions scattered across chats and spreadsheets | Everything recorded in one place |
+| Nobody knows who contributes the most | Visible and fair ranking |
+| Rewards without clear criteria | Rewards verifiable on Stellar |
+
+**What sets us apart:** every movement is stored on the Stellar blockchain so anyone can check it, and an AI assistant suggests how many points to award to avoid manual work.
+
+UpTeam was built by community members who live this problem month after month.
+
+## Features
+
+| Section | Route | Description |
+|---|---|---|
+| Home / Access | `/login` | Landing page with the sign-in and sign-up form at the top. |
+| Dashboard | `/` | Overall metrics, distribution by level, ranking, birthdays and recent activity. **Share** button to generate the public link. |
+| Members | `/embajadores` | List, search, Excel import and individual profile (`/embajadores/[id]`). Add points to one member, several, or **everyone** with one click. |
+| Levels | `/niveles` | Explorer, Collaborator, Creator and Ecosystem Leader. Everyone starts as Explorer and is promoted manually. |
+| Rules | `/reglas` | Actions that add or subtract StellarPoints. |
+| Rewards | `/premios` | Reward catalog and redemption, plus the monthly prize smart contract. |
+| Log | `/registro` | History of every movement with a link to Stellar Explorer. |
+| Administration | `/administracion` | Settings, audit log and Stellar accounts (public key and balance of the ledger account). |
+| Public view | `/publico/[token]` | Read-only report of the community status, accessible without signing in. |
+
+## Public community link
+
+From the Dashboard, the **Share** button generates a unique URL (`/publico/<token>`) so the whole community can see the current status of the program: metrics, ranking and recent activity with their Stellar links.
+
+- **Read-only:** the public view has no edit buttons and no access to panel actions.
+- **Lock or publish:** the admin can pause the link at any time; while locked, the URL returns "not found".
+- **Regenerate:** a new token can be created to invalidate the previous one.
+- The token is stored in the `enlaces_publicos` table in Neon.
+
+## How it works on Stellar
+
+### Why Stellar
+
+- Nearly free transactions: each record costs 0.00001 XLM (100 stroops).
+- Confirmation in ~5 seconds, with immediate finality.
+- Public explorers such as stellar.expert, where anyone can audit the history without an account.
+- Free Testnet with automatic funding through Friendbot, ideal for a pilot.
+
+### The community ledger account
+
+The app uses a single Stellar account that acts as the program's "notary". All transactions are signed and sent from that account.
+
+1. The first time a movement is recorded, the server generates a key pair (`Keypair.random()`).
+2. It requests test funds from Friendbot (`https://friendbot.stellar.org/?addr=<public_key>`), which deposits 10,000 testnet XLM.
+3. It stores the public and secret keys on the server only (the `config_stellar` table in Neon, or the `STELLAR_SECRET_KEY` variable if defined, which takes precedence).
+4. Subsequent calls reuse that same account.
+
+Members do not need a Stellar account or wallet. They are identified inside the transaction by their internal ID.
+
+### Anatomy of a transaction
+
+| Field | Value | Example |
+|---|---|---|
+| Network | `Networks.TESTNET` | Test SDF Network ; September 2015 |
+| Source | Community ledger account | GCJM…QKI6 |
+| Fee | `BASE_FEE` (100 stroops) | 0.00001 XLM |
+| Memo (text, max 28 bytes) | Signed points | `+10 StellarPoints` |
+| Operation | `manageData` | — |
+| ↳ name (max 64 bytes) | Record type | `StellarPoints` |
+| ↳ value (max 64 bytes) | `movementId\|memberId\|points` | `mov_123\|emb_45\|+10` |
+| Timeout | 60 seconds | — |
+
+Reward redemptions use the same format, with the memo `Premio <amount> <currency>` and a `manageData` entry named `Premio`.
+
+**Why `manageData` instead of a payment:** it writes a key/value pair on the ledger account itself, without moving funds or creating tokens. Each transaction stays in the public history, but there are no value transfers, trustlines or asset issuance to manage.
+
+### Full flow of a movement
+
+1. The admin adds, subtracts or reverts points (or a reward is redeemed).
+2. The movement is saved immediately in Neon Postgres, so the balance updates instantly.
+3. The client calls the `registrarMovimientosStellar` Server Action (`app/actions/stellar.ts`), which runs only on the server.
+4. The server loads the account from Horizon Testnet to get the sequence number.
+5. It builds, signs and submits the transaction.
+6. If Horizon responds with `tx_bad_seq` or a timeout, it retries up to 3 times with a 1.5 s wait.
+7. Once confirmed, it stores the `tx_hash` and marks the status as `confirmado`.
+8. The "View on Stellar Explorer" link appears in the Log.
+
+Bulk operations (including "select all") are processed in batches of up to 50 movements per call, sequentially, to respect the account's sequence number.
+
+### How to verify a movement
+
+Anyone can audit a movement without signing in:
+
+1. In the Log (or on the public community link), click "View on Stellar".
+2. `https://stellar.expert/explorer/testnet/tx/<hash>` opens.
+3. There you can see the exact date and time, the memo, the `manageData` operation with the movement and member IDs, and the account that signed it.
+
+## Statuses in the app
+
+| Status | Meaning |
+|---|---|
+| Confirmed | The transaction is on Stellar Testnet; the explorer link is shown. |
+| Registering… | The movement is already saved and the transaction is being sent to Stellar. |
+| Error | Recording on Stellar failed. The balance is not affected and the chip includes a retry button. |
+| Historical | Movements imported before the integration was enabled; they have no blockchain transaction. |
+
+The database is the source of truth for balances; Stellar is the public proof of each movement.
+
+## Costs
+
+- Fee per transaction: 0.00001 XLM.
+- Friendbot provides 10,000 testnet XLM, enough for about a billion records.
+- On Testnet XLM has no real value: the cost is zero.
+
+## Security
+
+- The secret key never reaches the browser. All signing happens in Server Actions.
+- The `STELLAR_SECRET_KEY` environment variable takes precedence; the `config_stellar` table is only a fallback for the pilot.
+- Inputs are validated (types, integers, max 50 per call) and texts are trimmed to Stellar's byte limits.
+- No personal data is stored on the blockchain: only internal IDs and point amounts.
+- The public view exposes read-only data and can be locked or regenerated at any time.
+
+## Testnet limitations
+
+- Stellar resets Testnet periodically (roughly every 3 months); the ledger account and its transactions are erased.
+- After a reset, delete the `registro` row in `config_stellar`, or change `STELLAR_SECRET_KEY`, so the app creates a new account.
+
+## Moving to Mainnet
+
+1. Create a Mainnet account and fund it with real XLM.
+2. Set `STELLAR_SECRET_KEY` in Vercel with the Mainnet key.
+3. In `app/actions/stellar.ts`, change `Networks.TESTNET` to `Networks.PUBLIC`, Horizon to `https://horizon.stellar.org`, and remove Friendbot.
+4. In `lib/stellar.ts`, change `EXPLORER_BASE` to `https://stellar.expert/explorer/public` and `STELLAR_RED` to `"Stellar Mainnet"`.
+
+## Tech stack
+
+- Next.js 16 (App Router, Server Actions) and React 19
+- Tailwind CSS and shadcn/ui components
+- Neon Postgres with Drizzle ORM
+- Better Auth (email and password)
+- `@stellar/stellar-sdk` v17 (Horizon, Soroban RPC, TransactionBuilder, Keypair)
+- Recharts for charts and SheetJS (xlsx) for Excel import and export
+- Rust + `soroban-sdk` for the smart contract
+- Deployed on Vercel
+
+## Smart contract: Monthly Prize (Soroban)
+
+UpTeam includes a smart contract written in **Rust** and deployed on **Stellar Testnet** that rewards, every month, the member with the most StellarPoints. The contract stores the month's ranking, locks in the winner, requires the admin's approval and pays the prize in XLM. This way the prize does not depend on a spreadsheet or a manual transfer: the rules live in the code and anyone can review them.
+
+- **Contract on Testnet:** [`CAO4LET7YA3KH3HXEECREMR3QUPBYNMNGVVWLYJHWFK6UJE3IVTPAFSH`](https://stellar.expert/explorer/testnet/contract/CAO4LET7YA3KH3HXEECREMR3QUPBYNMNGVVWLYJHWFK6UJE3IVTPAFSH)
+- **Prize:** 10 XLM per month
+- **Code:** [`contracts/premio-mensual/src/lib.rs`](contracts/premio-mensual/src/lib.rs)
+- **Tests:** [`contracts/premio-mensual/src/test.rs`](contracts/premio-mensual/src/test.rs)
+
+### How it works
+
+1. **Load the ranking.** From the **Rewards** section, the admin clicks "Load month ranking". UpTeam adds up each member's StellarPoints for that month and sends each wallet's points to the contract (`cargar_puntos`).
+2. **Pick the winner.** The contract keeps track of the member with the most points. In case of a tie, the first one to reach that score wins.
+3. **Approve.** The admin approves the prize (`aprobar`). From then on the month is closed and no more points can be loaded.
+4. **Pay.** From **the 10th of the following month**, `pagar` can be executed and the contract transfers 10 XLM to the winner's wallet. Anyone can call this function, because the conditions are enforced by the contract, not by the caller.
+5. **Verify.** Each step emits a public on-chain event that can be reviewed on Stellar Expert.
+
+### Contract functions
+
+| Function | Who uses it | What it does |
+|---|---|---|
+| `iniciar(admin, token, monto)` | Once, at deployment | Sets the admin, the payment token (XLM) and the amount |
+| `cargar_puntos(periodo, embajador, puntos)` | Admin only | Records a wallet's points for the month (format `YYYYMM`, e.g. `202611`) |
+| `aprobar(periodo)` | Admin only | Closes the month and confirms the winner |
+| `pagar(periodo)` | Anyone | Transfers the prize to the winner if every rule is met |
+| `consultar(periodo)` | Anyone | Returns the winner, their points, whether it is approved or paid, and from when it can be paid |
+
+### Rules enforced by the contract
+
+- The contract can be configured only once (`YaIniciado`).
+- Only the admin can load points and approve, because those functions require her signature (`require_auth`).
+- Zero or negative points are rejected (`PuntosInvalidos`).
+- Each wallet can be loaded only once per month (`EmbajadorYaCargado`).
+- After a month is approved, no more points can be loaded for it (`PeriodoYaAprobado`).
+- A month without a winner cannot be approved (`SinGanador`).
+- A month cannot be paid without approval (`NoAprobado`) or before the 10th of the following month (`AntesDelDia10`).
+- Each month is paid only once (`YaPagado`).
+
+### On-chain events
+
+| Event | When it is emitted |
+|---|---|
+| `PuntosCargados` | When a member's points are recorded |
+| `PremioAprobado` | When the month's winner is approved |
+| `PremioPagado` | When the prize is transferred to the winner |
+
+## Hackathon requirements
+
+| Component | How UpTeam uses it |
+|---|---|
+| **Rust** | The `premio-mensual` contract is written in Rust with `soroban-sdk` and includes unit tests (`cargo test`) |
+| **Node** | The frontend uses Next.js 16 and TypeScript and connects to the contract with `@stellar/stellar-sdk` through Soroban RPC |
+| **CLI** | We use `stellar-cli` to build (`stellar contract build`), deploy and initialize the contract on Testnet |
+| **Testnet** | The contract and every StellarPoints movement live on Stellar Testnet |
+| **Docker** | Not used, because we did not start from Scaffold Stellar. We build and deploy directly with Rust and `stellar-cli` |
+
+### Hackathon approach
+
+1. **A concrete problem:** communities lack a clear and fair way to measure and reward their members' contributions.
+2. **An existing component:** we use Stellar ecosystem tools: Soroban, `soroban-sdk`, `stellar-cli`, `@stellar/stellar-sdk` and the native XLM token contract.
+3. **A Testnet demo:** the app is live at https://v0-upteams.vercel.app and the contract runs on Testnet.
+
+### dApp components
+
+```
+UI (Next.js · Rewards section)
+        ↓
+Transaction (signed on the server with @stellar/stellar-sdk)
+        ↓
+Contract on Testnet (premio-mensual · Soroban)
+        ↓
+Events (PuntosCargados · PremioAprobado · PremioPagado)
+```
+
+### Build and test the contract
+
+```bash
+cd contracts
+cargo test
+stellar contract build
+```
+
+## Project structure
+
+```
+app/
+  (app)/                  Dashboard, members, levels, rules, rewards, log, administration
+  login/                  Landing page + access
+  publico/[token]/        Read-only public community view
+  actions/
+    datos.ts              Reads and writes in Neon
+    stellar.ts            Signs and submits transactions to Stellar Testnet
+    enlace-publico.ts     Create, lock and regenerate the public link
+components/
+  landing/                Hero with login, sections, Stellar activity and technology
+  dashboard/              Widgets and "Share link" dialog
+  embajadores/            List and "Add points" dialog (with select all)
+contracts/
+  premio-mensual/         Soroban smart contract (Rust) and its tests
+lib/
+  db/schema.ts            Drizzle schema (movimientos, config_stellar, enlaces_publicos…)
+  data/publico.ts         Public view queries
+  stellar.ts              Stellar constants and utilities
+  store.tsx               App state and Stellar recording orchestration
+scripts/
+  importar-excel.mjs      Initial Excel import
+```
+
+## Local setup
+
+```bash
+pnpm install
+pnpm dev
+```
+
+The app is available at http://localhost:3000.
+
+## Environment variables
+
+| Variable | Required | Description |
+|---|---|---|
+| `DATABASE_URL` | Yes | Neon Postgres connection string. |
+| `BETTER_AUTH_SECRET` | Yes | Secret used to sign Better Auth sessions. |
+| `STELLAR_SECRET_KEY` | No (recommended) | Secret key (S…) of the ledger account. If not set, the app creates and funds a testnet account automatically. |
+
+## Changelog
+
+### November 27–28, 2026
+
+**New landing page**
+- The login is now a simple landing page: what UpTeam is, the problem it solves, 4 main features and who it is for, with access always at the top.
+- Top menu with links to Problem, Features, Stellar and Communities.
+- 3D illustrations of community, rewards and communities around the world.
+- "Every point is recorded on Stellar" section with sample activity from members in different countries and their Stellar Explorer link.
+- Footer with "Built with Stellar technology" and the Stellar SDK logo.
+- Better contrast for the access card in dark mode.
+
+**Language for any community**
+- "Ambassadors" was replaced with "members" on the public site, so UpTeam works for any kind of community.
+
+**Public community link**
+- "Share" button on the Dashboard that generates a read-only URL with the community's current status.
+- The link can be locked, republished or regenerated.
+
+**Add points to everyone**
+- In the "Add points" dialog, a "Select all" option that respects the active search filter.
+
+**Monthly Prize smart contract**
+- Soroban contract in Rust that pays 10 XLM each month to the member with the most StellarPoints, with admin approval and 9 unit tests.
+
+### v2.36 (November 2026)
+
+**Access and accounts**
+- Sign-in and sign-up with email and password (Better Auth on Neon Postgres).
+- Session counter and last access date for each user.
+- Fixed the "Invalid origin" error when creating an account in production.
+
+**Project identity**
+- Shared footer: "Developed by Betito Bascuñan thanks to Vercel · v2.36 · 10/2026".
+- "Built on the Stellar blockchain to record movements" badge with the Stellar logo.
+- Custom favicon and preview image (Open Graph and Twitter Card) for sharing on WhatsApp and social networks.
+
+## Project status
+
+**Stage:** Testnet. Every points movement is recorded as a transaction on Stellar Testnet with a verifiable memo, and the database stores its hash. The Monthly Prize contract is deployed on Testnet.
+
+## Roadmap
+
+- [x] Public transparency panel with the community status.
+- [x] Soroban contract for the monthly prize (on-chain ranking, approval and payment).
+- [ ] Multi-community support (several communities in one account).
+- [ ] Connect each member's wallet with Freighter.
+- [ ] Move to Mainnet once testing with real users is complete.
+
+## Author
+
+Developed by Roberto (Betito) Bascuñan, [@rbascunan](https://github.com/rbascunan).
+
+---
+
+<a id="español"></a>
+
 # UpTeam · Mide y premia a tu comunidad con StellarPoints
 
 UpTeam ordena a los integrantes de cualquier comunidad (tech, Web3, educativa o social): registra sus aportes, suma StellarPoints, asigna niveles y entrega premios. Cada movimiento de puntos queda registrado de forma pública y verificable en la blockchain de Stellar (Testnet).
