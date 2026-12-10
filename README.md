@@ -175,10 +175,11 @@ The database is the source of truth for balances; Stellar is the public proof of
 
 ## Smart contract: Monthly Prize (Soroban)
 
-UpTeam includes a smart contract written in **Rust** and deployed on **Stellar Testnet** that rewards, every month, the member with the most StellarPoints. The contract stores the month's ranking, locks in the winner, requires the admin's approval and pays the prize in XLM. This way the prize does not depend on a spreadsheet or a manual transfer: the rules live in the code and anyone can review them.
+UpTeam includes a smart contract written in **Rust** and deployed on **Stellar Testnet** that rewards, every month, the member with the most StellarPoints. The contract stores the month's ranking, locks in the winner, requires the admin's approval and pays the prize in USDC. Sponsors fund the prize pool directly into the contract with `approve` + `fondear`. This way the prize does not depend on a spreadsheet or a manual transfer: the rules live in the code and anyone can review them.
 
-- **Contract on Testnet:** [`CAO4LET7YA3KH3HXEECREMR3QUPBYNMNGVVWLYJHWFK6UJE3IVTPAFSH`](https://stellar.expert/explorer/testnet/contract/CAO4LET7YA3KH3HXEECREMR3QUPBYNMNGVVWLYJHWFK6UJE3IVTPAFSH)
-- **Prize:** 10 XLM per month
+- **Contract on Testnet:** [`CCRVNLZJLVPRIVYRWYK7APUCT76LBCHDW7F3AWYODIT4UQ3WQLJUIM4A`](https://stellar.expert/explorer/testnet/contract/CCRVNLZJLVPRIVYRWYK7APUCT76LBCHDW7F3AWYODIT4UQ3WQLJUIM4A)
+- **Prize:** 10 USDC per month (Testnet USDC)
+- **Public transparency page:** [`/publico/transparencia`](https://v0-upteams.vercel.app/publico/transparencia)
 - **Code:** [`contracts/premio-mensual/src/lib.rs`](contracts/premio-mensual/src/lib.rs)
 - **Tests:** [`contracts/premio-mensual/src/test.rs`](contracts/premio-mensual/src/test.rs)
 
@@ -187,16 +188,18 @@ UpTeam includes a smart contract written in **Rust** and deployed on **Stellar T
 1. **Load the ranking.** From the **Rewards** section, the admin clicks "Load month ranking". UpTeam adds up each member's StellarPoints for that month and sends each wallet's points to the contract (`cargar_puntos`).
 2. **Pick the winner.** The contract keeps track of the member with the most points. In case of a tie, the first one to reach that score wins.
 3. **Approve.** The admin approves the prize (`aprobar`). From then on the month is closed and no more points can be loaded.
-4. **Pay.** From **the 10th of the following month**, `pagar` can be executed and the contract transfers 10 XLM to the winner's wallet. Anyone can call this function, because the conditions are enforced by the contract, not by the caller.
+4. **Pay.** From **the 10th of the following month**, `pagar` can be executed and the contract transfers 10 USDC to the winner's wallet. Anyone can call this function, because the conditions are enforced by the contract, not by the caller.
 5. **Verify.** Each step emits a public on-chain event that can be reviewed on Stellar Expert.
 
 ### Contract functions
 
 | Function | Who uses it | What it does |
 |---|---|---|
-| `iniciar(admin, token, monto)` | Once, at deployment | Sets the admin, the payment token (XLM) and the amount |
+| `iniciar(admin, token, monto)` | Once, at deployment | Sets the admin, the payment token (USDC) and the amount |
 | `cargar_puntos(periodo, embajador, puntos)` | Admin only | Records a wallet's points for the month (format `YYYYMM`, e.g. `202611`) |
 | `aprobar(periodo)` | Admin only | Closes the month and confirms the winner |
+| `fondear(patrocinador, monto)` | Any sponsor | Pulls USDC from the sponsor into the contract with `transfer_from`. The sponsor must sign and must have called `approve` on the USDC token first |
+| `saldo()` | Anyone | Returns the USDC balance held by the contract |
 | `pagar(periodo)` | Anyone | Transfers the prize to the winner if every rule is met |
 | `consultar(periodo)` | Anyone | Returns the winner, their points, whether it is approved or paid, and from when it can be paid |
 
@@ -217,7 +220,34 @@ UpTeam includes a smart contract written in **Rust** and deployed on **Stellar T
 |---|---|
 | `PuntosCargados` | When a member's points are recorded |
 | `PremioAprobado` | When the month's winner is approved |
+| `Fondeado` | When a sponsor deposits USDC into the contract |
 | `PremioPagado` | When the prize is transferred to the winner |
+
+### Money flow: tokens in and out
+
+**The problem.** Ambassador communities give monthly prizes by hand: someone collects money from sponsors, keeps it in a personal account and transfers it to whoever they decide. Nobody can see where the money comes from, how much is left, or who received it.
+
+**Who it is for.** Ambassador communities (like Stellar Comunidad Hispana) and the sponsors who fund their prizes.
+
+**How money moves (two mechanics):**
+
+1. **Charge with `approve` + `transfer_from`.** The sponsor first authorizes the contract on the USDC token (`approve`) for an exact amount. Then calls `fondear`, and the contract pulls that USDC into its own balance with `transfer_from`. The contract can never take more than what was approved.
+2. **Hold funds and pay by rules.** The USDC stays locked in the contract. It only leaves through `pagar`: to the member with the most points, after the admin approves, from the 10th of the following month, and once per month. Not even the admin can send it anywhere else.
+
+**Why this way.** The sponsor decides the exact amount, the community never holds the money in a personal wallet, and every movement is public on Stellar. That is real transparency instead of "trust me".
+
+**Live demo on Testnet:**
+- Contract: [`CCRV…UIM4A`](https://stellar.expert/explorer/testnet/contract/CCRVNLZJLVPRIVYRWYK7APUCT76LBCHDW7F3AWYODIT4UQ3WQLJUIM4A), using the official Testnet USDC (`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`)
+- Sponsor `approve`: [tx `4911b4…77d7`](https://stellar.expert/explorer/testnet/tx/4911b462ba9381501299f19d0521c566d8a588a43d1b1d073dbceb12db1177d7)
+- Sponsor `fondear` of 20 USDC: [tx `c9f09c…6a82`](https://stellar.expert/explorer/testnet/tx/c9f09ce09a61df6f263c857ecf6d7fcb037441a8fb01b832e4a42b44fbcb6a82)
+- Transparency page: [`/publico/transparencia`](https://v0-upteams.vercel.app/publico/transparencia) shows the contract's live USDC balance and every deposit and payment, each linked to Stellar Expert.
+
+**Tests that prove nobody without permission can move funds** (they must fail, and they do):
+- `un_extrano_no_puede_fondear_en_nombre_de_otro`: someone tries to pull USDC from the sponsor without the sponsor's signature.
+- `no_se_puede_fondear_sin_approve`: the sponsor signs but never called `approve`.
+- `un_extrano_no_puede_aprobar_el_pago`: someone who is not the admin tries to release the prize.
+
+All 13 tests pass with `cargo test`.
 
 ## Hackathon requirements
 
@@ -232,7 +262,7 @@ UpTeam includes a smart contract written in **Rust** and deployed on **Stellar T
 ### Hackathon approach
 
 1. **A concrete problem:** communities lack a clear and fair way to measure and reward their members' contributions.
-2. **An existing component:** we use Stellar ecosystem tools: Soroban, `soroban-sdk`, `stellar-cli`, `@stellar/stellar-sdk` and the native XLM token contract.
+2. **An existing component:** we use Stellar ecosystem tools: Soroban, `soroban-sdk`, `stellar-cli`, `@stellar/stellar-sdk` and the official Testnet USDC token contract (SAC).
 3. **A Testnet demo:** the app is live at https://v0-upteams.vercel.app and the contract runs on Testnet.
 
 ### dApp components
@@ -538,10 +568,11 @@ La base de datos es la fuente de verdad del saldo; Stellar es la prueba pública
 
   ## Contrato inteligente: Premio Mensual (Soroban)
 
-UpTeam incluye un contrato inteligente escrito en **Rust** y desplegado en **Stellar Testnet** que premia cada mes al integrante con más StellarPoints. El contrato guarda el ranking del mes, fija al ganador, exige la aprobación de la administradora y paga el premio en XLM. Así el premio no depende de una planilla ni de una transferencia manual: las reglas están en el código y cualquiera puede revisarlas.
+UpTeam incluye un contrato inteligente escrito en **Rust** y desplegado en **Stellar Testnet** que premia cada mes al integrante con más StellarPoints. El contrato guarda el ranking del mes, fija al ganador, exige la aprobación de la administradora y paga el premio en USDC. Los patrocinadores fondean la bolsa del premio directamente en el contrato con `approve` + `fondear`. Así el premio no depende de una planilla ni de una transferencia manual: las reglas están en el código y cualquiera puede revisarlas.
 
-- **Contrato en Testnet:** [`CAO4LET7YA3KH3HXEECREMR3QUPBYNMNGVVWLYJHWFK6UJE3IVTPAFSH`](https://stellar.expert/explorer/testnet/contract/CAO4LET7YA3KH3HXEECREMR3QUPBYNMNGVVWLYJHWFK6UJE3IVTPAFSH)
-- **Premio:** 10 XLM por mes
+- **Contrato en Testnet:** [`CCRVNLZJLVPRIVYRWYK7APUCT76LBCHDW7F3AWYODIT4UQ3WQLJUIM4A`](https://stellar.expert/explorer/testnet/contract/CCRVNLZJLVPRIVYRWYK7APUCT76LBCHDW7F3AWYODIT4UQ3WQLJUIM4A)
+- **Premio:** 10 USDC por mes (USDC de Testnet)
+- **Página pública de transparencia:** [`/publico/transparencia`](https://v0-upteams.vercel.app/publico/transparencia)
 - **Código:** [`contracts/premio-mensual/src/lib.rs`](contracts/premio-mensual/src/lib.rs)
 - **Pruebas:** [`contracts/premio-mensual/src/test.rs`](contracts/premio-mensual/src/test.rs)
 
@@ -550,16 +581,18 @@ UpTeam incluye un contrato inteligente escrito en **Rust** y desplegado en **Ste
 1. **Cargar el ranking.** Desde la sección **Premios**, la administradora presiona "Cargar ranking del mes". UpTeam suma los StellarPoints de cada integrante en ese mes y envía al contrato los puntos de cada wallet (`cargar_puntos`).
 2. **Elegir al ganador.** El contrato recuerda al integrante con más puntos. Si hay empate, gana el primero que alcanzó ese puntaje.
 3. **Aprobar.** La administradora aprueba el premio (`aprobar`). A partir de ese momento el mes queda cerrado y ya no se pueden cargar más puntos.
-4. **Pagar.** Desde el **día 10 del mes siguiente** se puede ejecutar `pagar`, y el contrato transfiere 10 XLM a la wallet del ganador. Cualquier persona puede ejecutar esta función, porque las condiciones las controla el contrato y no quien la ejecuta.
+4. **Pagar.** Desde el **día 10 del mes siguiente** se puede ejecutar `pagar`, y el contrato transfiere 10 USDC a la wallet del ganador. Cualquier persona puede ejecutar esta función, porque las condiciones las controla el contrato y no quien la ejecuta.
 5. **Verificar.** Cada paso emite un evento público en la blockchain que se puede revisar en Stellar Expert.
 
 ### Funciones del contrato
 
 | Función | Quién la usa | Qué hace |
 |---|---|---|
-| `iniciar(admin, token, monto)` | Una sola vez al desplegar | Define la administradora, el token de pago (XLM) y el monto |
+| `iniciar(admin, token, monto)` | Una sola vez al desplegar | Define la administradora, el token de pago (USDC) y el monto |
 | `cargar_puntos(periodo, embajador, puntos)` | Solo la administradora | Registra los puntos de una wallet en el mes (formato `AAAAMM`, ej. `202611`) |
 | `aprobar(periodo)` | Solo la administradora | Cierra el mes y confirma al ganador |
+| `fondear(patrocinador, monto)` | Cualquier patrocinador | Trae USDC del patrocinador al contrato con `transfer_from`. El patrocinador debe firmar y antes debe haber hecho `approve` en el token USDC |
+| `saldo()` | Cualquier persona | Devuelve el saldo en USDC que guarda el contrato |
 | `pagar(periodo)` | Cualquier persona | Transfiere el premio al ganador si se cumplen todas las reglas |
 | `consultar(periodo)` | Cualquier persona | Devuelve el ganador, sus puntos, si está aprobado o pagado y desde cuándo se puede pagar |
 
@@ -583,7 +616,34 @@ UpTeam incluye un contrato inteligente escrito en **Rust** y desplegado en **Ste
 |---|---|
 | `PuntosCargados` | Al registrar los puntos de un integrante |
 | `PremioAprobado` | Al aprobar al ganador del mes |
+| `Fondeado` | Cuando un patrocinador deposita USDC en el contrato |
 | `PremioPagado` | Al transferir el premio al ganador |
+
+### Flujo del dinero: entrada y salida de tokens
+
+**El problema.** Las comunidades de embajadores reparten premios mensuales a mano: alguien junta el dinero de los patrocinadores, lo guarda en una cuenta personal y lo transfiere a quien decide. Nadie ve de dónde sale el dinero, cuánto queda ni quién lo recibió.
+
+**Para quién es.** Comunidades de embajadores (como Stellar Comunidad Hispana) y los patrocinadores que financian sus premios.
+
+**Cómo se mueve el dinero (dos mecánicas):**
+
+1. **Cobrar con `approve` + `transfer_from`.** El patrocinador primero autoriza al contrato en el token USDC (`approve`) por un monto exacto. Después llama a `fondear`, y el contrato trae esos USDC a su propio saldo con `transfer_from`. El contrato nunca puede tomar más de lo aprobado.
+2. **Guardar fondos y pagar según reglas.** Los USDC quedan guardados en el contrato. Sólo salen con `pagar`: al integrante con más puntos, después de la aprobación de la administradora, desde el día 10 del mes siguiente y una sola vez por mes. Ni siquiera la administradora puede enviarlos a otro lado.
+
+**Por qué así.** El patrocinador decide el monto exacto, la comunidad nunca tiene el dinero en una wallet personal y cada movimiento es público en Stellar. Es transparencia real, no "confía en mí".
+
+**Demo en vivo en Testnet:**
+- Contrato: [`CCRV…UIM4A`](https://stellar.expert/explorer/testnet/contract/CCRVNLZJLVPRIVYRWYK7APUCT76LBCHDW7F3AWYODIT4UQ3WQLJUIM4A), con el USDC oficial de Testnet (`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`)
+- `approve` del patrocinador: [tx `4911b4…77d7`](https://stellar.expert/explorer/testnet/tx/4911b462ba9381501299f19d0521c566d8a588a43d1b1d073dbceb12db1177d7)
+- `fondear` de 20 USDC: [tx `c9f09c…6a82`](https://stellar.expert/explorer/testnet/tx/c9f09ce09a61df6f263c857ecf6d7fcb037441a8fb01b832e4a42b44fbcb6a82)
+- Página de transparencia: [`/publico/transparencia`](https://v0-upteams.vercel.app/publico/transparencia) muestra el saldo en USDC del contrato en vivo y cada fondeo y pago, con enlace a Stellar Expert.
+
+**Tests que prueban que nadie sin permiso mueve fondos** (deben fallar, y fallan):
+- `un_extrano_no_puede_fondear_en_nombre_de_otro`: alguien intenta sacar USDC del patrocinador sin su firma.
+- `no_se_puede_fondear_sin_approve`: el patrocinador firma pero nunca hizo `approve`.
+- `un_extrano_no_puede_aprobar_el_pago`: alguien que no es la administradora intenta liberar el premio.
+
+Los 13 tests pasan con `cargo test`.
 
 ## Requisitos de la hackathon
 
@@ -598,7 +658,7 @@ UpTeam incluye un contrato inteligente escrito en **Rust** y desplegado en **Ste
 ### Enfoque de la hackathon
 
 1. **Un problema concreto:** las comunidades no tienen una forma clara ni justa de medir y premiar los aportes de sus integrantes.
-2. **Un componente existente:** usamos herramientas del ecosistema Stellar: Soroban, `soroban-sdk`, `stellar-cli`, `@stellar/stellar-sdk` y el contrato de token nativo de XLM.
+2. **Un componente existente:** usamos herramientas del ecosistema Stellar: Soroban, `soroban-sdk`, `stellar-cli`, `@stellar/stellar-sdk` y el contrato del token USDC oficial de Testnet (SAC).
 3. **Una demostración en Testnet:** la app está publicada en https://v0-upteams.vercel.app y el contrato funciona en Testnet.
 
 ### Componentes de la dApp
