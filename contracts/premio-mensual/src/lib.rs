@@ -28,6 +28,15 @@ pub struct PremioAprobado {
     pub puntos: i128,
 }
 
+/// Se emite cuando un patrocinador deposita fondos en la bolsa del premio.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Fondeado {
+    #[topic]
+    pub patrocinador: Address,
+    pub monto: i128,
+}
+
 /// Se emite cuando el contrato transfiere el premio al ganador.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -95,6 +104,25 @@ impl PremioMensual {
         Ok(())
     }
 
+    /// Un patrocinador deposita fondos en la bolsa del premio.
+    /// Antes debe autorizar al contrato con `approve` en el token; el contrato
+    /// cobra con `transfer_from` y guarda el dinero hasta el día de pago.
+    pub fn fondear(env: Env, patrocinador: Address, monto: i128) -> Result<(), Error> {
+        patrocinador.require_auth();
+        if monto <= 0 {
+            return Err(Error::MontoInvalido);
+        }
+        let contrato = env.current_contract_address();
+        token::TokenClient::new(&env, &token_id(&env)?).transfer_from(&contrato, &patrocinador, &contrato, &monto);
+        Fondeado { patrocinador, monto }.publish(&env);
+        Ok(())
+    }
+
+    /// Saldo actual de la bolsa del premio guardado en el contrato.
+    pub fn saldo(env: Env) -> Result<i128, Error> {
+        Ok(token::TokenClient::new(&env, &token_id(&env)?).balance(&env.current_contract_address()))
+    }
+
     /// La administradora carga los puntos de un embajador para un mes (formato AAAAMM, ej. 202610).
     /// El contrato recuerda al de más puntos; en empate gana el primero en llegar a ese puntaje.
     pub fn cargar_puntos(env: Env, periodo: u32, embajador: Address, puntos: i128) -> Result<(), Error> {
@@ -154,10 +182,8 @@ impl PremioMensual {
         datos.pagado = true;
         env.storage().persistent().set(&DataKey::Periodo(periodo), &datos);
 
-        let storage = env.storage().instance();
-        let token_id: Address = storage.get(&DataKey::Token).ok_or(Error::NoIniciado)?;
-        let monto: i128 = storage.get(&DataKey::Monto).ok_or(Error::NoIniciado)?;
-        token::TokenClient::new(&env, &token_id).transfer(&env.current_contract_address(), &ganador, &monto);
+        let monto: i128 = env.storage().instance().get(&DataKey::Monto).ok_or(Error::NoIniciado)?;
+        token::TokenClient::new(&env, &token_id(&env)?).transfer(&env.current_contract_address(), &ganador, &monto);
         PremioPagado { periodo, ganador: ganador.clone(), monto }.publish(&env);
         Ok(ganador)
     }
@@ -170,6 +196,10 @@ impl PremioMensual {
 
 fn admin(env: &Env) -> Result<Address, Error> {
     env.storage().instance().get(&DataKey::Admin).ok_or(Error::NoIniciado)
+}
+
+fn token_id(env: &Env) -> Result<Address, Error> {
+    env.storage().instance().get(&DataKey::Token).ok_or(Error::NoIniciado)
 }
 
 fn leer_periodo(env: &Env, periodo: u32) -> Result<Periodo, Error> {

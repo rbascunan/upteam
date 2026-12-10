@@ -10,7 +10,7 @@ import { SimpleSelect } from "@/components/shared/simple-select"
 import { aprobarPremioMensual, cargarRankingDelMes, consultarPremioMensual, pagarPremioMensual } from "@/app/actions/premio-mensual"
 import { abreviarHash, urlCuenta, urlTransaccion } from "@/lib/stellar"
 import { useDatos } from "@/lib/store"
-import { etiquetaPeriodo, periodoDe, PREMIO_MENSUAL_CONTRATO, PREMIO_MENSUAL_MONTO_XLM, urlContrato, type ResultadoContrato } from "@/lib/premio-mensual"
+import { etiquetaPeriodo, periodoDe, PREMIO_MENSUAL_CONTRATO, PREMIO_MENSUAL_MONEDA, PREMIO_MENSUAL_MONTO, urlContrato, type ResultadoContrato } from "@/lib/premio-mensual"
 
 type Paso = "cargar" | "aprobar" | "pagar"
 
@@ -40,7 +40,7 @@ export function PremioMensualPanel({ editable }: { editable: boolean }) {
     }
     setUltimaTx(r.txHash)
     toast.success(
-      paso === "cargar" ? `Se cargaron ${r.cargados} integrantes en el contrato` : paso === "aprobar" ? "Premio aprobado on-chain" : `Premio de ${PREMIO_MENSUAL_MONTO_XLM} XLM pagado al ganador`,
+      paso === "cargar" ? `Se cargaron ${r.cargados} integrantes en el contrato` : paso === "aprobar" ? "Premio aprobado on-chain" : `Premio de ${PREMIO_MENSUAL_MONTO} ${PREMIO_MENSUAL_MONEDA} pagado al ganador`,
     )
     mutate()
   }
@@ -49,7 +49,7 @@ export function PremioMensualPanel({ editable }: { editable: boolean }) {
     <Panel className="mb-5">
       <PanelHeader
         titulo="Premio mensual automático"
-        descripcion={`Un contrato Soroban en Stellar Testnet guarda el ranking del mes y paga ${PREMIO_MENSUAL_MONTO_XLM} XLM al integrante con más puntos, desde el día 10 del mes siguiente.`}
+        descripcion={`Un contrato Soroban en Stellar Testnet guarda el ranking del mes y paga ${PREMIO_MENSUAL_MONTO} ${PREMIO_MENSUAL_MONEDA} al integrante con más puntos, desde el día 10 del mes siguiente.`}
         acciones={
           <div className="w-44">
             <SimpleSelect

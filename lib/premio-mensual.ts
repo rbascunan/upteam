@@ -1,5 +1,8 @@
-export const PREMIO_MENSUAL_CONTRATO = "CAO4LET7YA3KH3HXEECREMR3QUPBYNMNGVVWLYJHWFK6UJE3IVTPAFSH"
-export const PREMIO_MENSUAL_MONTO_XLM = 10
+export const PREMIO_MENSUAL_CONTRATO = "CCRVNLZJLVPRIVYRWYK7APUCT76LBCHDW7F3AWYODIT4UQ3WQLJUIM4A"
+export const PREMIO_MENSUAL_LEDGER_DESPLIEGUE = 6169123
+export const PREMIO_MENSUAL_MONTO = 10
+export const PREMIO_MENSUAL_MONEDA = "USDC"
+export const USDC_TESTNET_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
 
 export type ResultadoContrato = { ok: true; txHash: string } | { ok: false; error: string }
 
@@ -13,6 +16,14 @@ export interface EstadoPremioMensual {
 
 export function urlContrato(id: string = PREMIO_MENSUAL_CONTRATO) {
   return `https://stellar.expert/explorer/testnet/contract/${id}`
+}
+
+export function urlTx(hash: string) {
+  return `https://stellar.expert/explorer/testnet/tx/${hash}`
+}
+
+export function urlCuenta(cuenta: string) {
+  return `https://stellar.expert/explorer/testnet/account/${cuenta}`
 }
 
 export function periodoDe(fecha: Date) {
